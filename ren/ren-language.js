@@ -280,6 +280,8 @@
     signature(o) returns an SVG string.
       o.schema     Object name (a key of SCHEMAS)
       o.figures    up to six polarity specs, slot 0 first
+      o.overlays   smaller figures layered on a node, [{ node, spec }]
+      o.center     a figure in the middle of the schema, linked to every node
       o.style      Collision | Harmonization | Separation, the marks on the links (omit for plain links)
       o.texture    Tranquil | Volatile | Rampant. It shapes the Motive rings, and the outer boundary unless o.noBoundary
       o.r          figure radius, default 46
@@ -294,11 +296,29 @@
     return '<g opacity="' + f(v) + '">' + str + '</g>';
   }
 
+  // Where a center figure (a Theridim's Emergence) sits: the middle of the schema, or the nearest point to it with room.
+  // Units are node spacings, like SCHEMAS.
+  function centerSpot(pts) {
+    var cx = 0, cy = 0, room = 0.75;
+    pts.forEach(function (p) { cx += p[0] / pts.length; cy += p[1] / pts.length; });
+    function clear(x, y) { return pts.every(function (p) { return Math.hypot(p[0] - x, p[1] - y) >= room; }); }
+    if (clear(cx, cy)) return [cx, cy];
+    for (var rad = 0.25; rad <= 4; rad += 0.25) {
+      for (var a = 0; a < 360; a += 15) {
+        var x = cx + rad * Math.cos((a + 90) * Math.PI / 180), y = cy + rad * Math.sin((a + 90) * Math.PI / 180);
+        if (clear(x, y)) return [x, y];
+      }
+    }
+    return [cx, cy + 1];
+  }
+
   function unit(o) {
     var sc = SCHEMAS[o.schema], r = o.r || 46, tex = o.texture || 'Tranquil';
     var nodes = sc.nodes.map(function (p) { return [p[0] * U, p[1] * U]; });
+    // o.center: a figure in the middle of the schema, linked to every node (a Theridim's Emergence)
+    var mid = o.center ? centerSpot(sc.nodes).map(function (v) { return v * U; }) : null;
     var minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
-    nodes.forEach(function (p) {
+    (mid ? nodes.concat([mid]) : nodes).forEach(function (p) {
       minx = Math.min(minx, p[0] - r); maxx = Math.max(maxx, p[0] + r);
       miny = Math.min(miny, p[1] - r); maxy = Math.max(maxy, p[1] + r);
     });
@@ -309,12 +329,23 @@
         '" stroke="var(--ink2)" stroke-width="1.2" stroke-dasharray="2 5" stroke-linecap="round"/>';
       if (o.style) gm += linkMarks(nodes[e[0]], nodes[e[1]], o.style);
     });
+    if (mid) nodes.forEach(function (p) {
+      gl += '<line x1="' + f(mid[0]) + '" y1="' + f(mid[1]) + '" x2="' + f(p[0]) + '" y2="' + f(p[1]) +
+        '" stroke="var(--accent)" stroke-width="1" stroke-dasharray="1 6" stroke-linecap="round" opacity="0.7"/>';
+    });
     // figures
     nodes.forEach(function (p, i) {
       var spec = o.figures && o.figures[i % o.figures.length];
       g += '<g transform="translate(' + f(p[0]) + ' ' + f(p[1]) + ')">' + (spec ? figure(spec, r) : '') +
         '<circle r="3.2" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/></g>';
     });
+    // o.overlays: smaller figures layered on a node, [{ node, spec }] (a Theridim's Emotion on the Motive node)
+    (o.overlays || []).forEach(function (ov) {
+      var p = nodes[ov.node];
+      if (p && ov.spec) g += '<g transform="translate(' + f(p[0]) + ' ' + f(p[1]) + ')" opacity="0.85">' + figure(ov.spec, r * 0.58, { w: 1.6 }) + '</g>';
+    });
+    if (mid) g += '<g transform="translate(' + f(mid[0]) + ' ' + f(mid[1]) + ')">' + figure(o.center, r * 0.8) +
+      '<circle r="3.2" fill="var(--accent)" stroke="var(--ink)" stroke-width="1.5"/></g>';
     // Motive rings: the Texture outline repeated once per Rank
     var rank = o.rank || 1, ringOut = 0;
     for (var k = 0; k < rank; k++) {
@@ -328,7 +359,7 @@
     var half = Math.max(maxx - minx, maxy - miny) / 2 + 20;
     if (o.texture && !o.noBoundary) {
       var pts = [];
-      nodes.forEach(function (p, i) {
+      (mid ? nodes.concat([mid]) : nodes).forEach(function (p, i) {
         var rad = i === 0 ? ringOut + 4 : r + 12, n = i === 0 ? 48 : 16;
         for (var a = 0; a < n; a++) pts.push([p[0] - cx + rad * Math.cos(TAU * a / n), p[1] - cy + rad * Math.sin(TAU * a / n)]);
       });
@@ -444,6 +475,9 @@
       st.polarities   up to six polarity names (they must be in ren-polarities-data.js)
       st.motive       { polarity, object, rank }, which sets the schema, slot 0, and the rings
       st.identity     { polarity, polarity2 }, slots 1 and 2
+      st.emotion      a Theridim's awakening Emotion, layered on the Motive node (slot 0)
+      st.emergence    true for a Theridim: Emergence sits in the middle, linked to every node
+    Polarities past the sixth (a Theridim has seven of their own) are layered on slots 1, 2, and so on.
       st.style, st.texture, st.centralization, st.realization, st.expansion   as for signature
     Realm steps: 0 the polarities alone, 1 links and the Motive rings, 2 Circulation marks, 3 the Texture boundary and
     Centralization (the Star), 4 the Star copied once per schema node (Realization), 5 that copied again (Expansion).
@@ -451,11 +485,16 @@
   */
   function render(st) {
     var realm = Math.max(0, Math.min(5, st.realm || 0)), names = [];
+    // A Theridim's Emergence sits in the middle, unless it's their Motive polarity: then it takes the Motive slot and its rings.
+    var emergeMotive = !!st.emergence && st.motive && st.motive.polarity === 'Emergence', emergeCenter = !!st.emergence && !emergeMotive;
     [st.motive && st.motive.polarity, st.identity && st.identity.polarity, st.identity && st.identity.polarity2].concat(st.polarities || []).forEach(function (n) {
-      if (n && names.indexOf(n) < 0) names.push(n);
+      if (n && names.indexOf(n) < 0 && !(emergeCenter && n === 'Emergence')) names.push(n);
     });
     var figs = names.slice(0, 6).map(polaritySpec).filter(Boolean);
-    var o = { schema: st.motive.object, figures: figs, style: st.style, texture: st.texture || 'Tranquil', rank: st.motive.rank, centralization: st.centralization };
+    var overlays = names.slice(6).map(function (n, i) { return { node: 1 + i, spec: polaritySpec(n) }; });
+    if (st.emotion) overlays.unshift({ node: 0, spec: polaritySpec(st.emotion) });
+    var o = { schema: st.motive.object, figures: figs, style: st.style, texture: st.texture || 'Tranquil', rank: st.motive.rank, centralization: st.centralization,
+      overlays: overlays, center: emergeCenter ? polaritySpec('Emergence') : null };
     var full = unit(o), view, body;
     if (realm < 3) {
       var u0 = unit(Object.assign({}, o, { reveal: { links: ramp(realm, 0, 1), rings: ramp(realm, 0.5, 1.5), marks: ramp(realm, 1, 2), bound: 1, cent: ramp(realm, 2.4, 3) } }));
@@ -468,7 +507,7 @@
       body = l2.g; view = lerpView(l2.focus, { x: l2.cx, y: l2.cy, half: l2.half }, t2);
     }
     var hh = view.half * (1.1 + 0.06 * ramp(realm, 4, 5));
-    var label = 'Schematic of a Ren signature: ' + names.join(', ') + '. Motive ' + st.motive.polarity + ' of ' + st.motive.object + ', Realm ' + (Math.round(realm * 10) / 10) + '.';
+    var label = 'Schematic of a Ren signature: ' + names.concat(st.emotion ? [st.emotion] : [], emergeCenter ? ['Emergence'] : []).join(', ') + '. Motive ' + st.motive.polarity + ' of ' + st.motive.object + ', Realm ' + (Math.round(realm * 10) / 10) + '.';
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + [f(view.x - hh), f(view.y - hh), f(hh * 2), f(hh * 2)].join(' ') + '" role="img" aria-label="' + label + '">' +
       '<title>' + label + '</title><style>*{vector-effect:non-scaling-stroke}</style>' + body + '</svg>';
   }

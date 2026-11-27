@@ -5,8 +5,21 @@
   var state = {
     polarities: ['Truth', 'Blade/Sword', 'Bonds', 'Heat', 'Redemption', 'Anger'],
     motive: { polarity: 'Truth', object: 'God', rank: 1 }, identity: { polarity: 'Blade/Sword', polarity2: 'Heat' },
-    style: 'Separation', texture: 'Tranquil', cent: 'Filtration', real: 'Focused', expa: 'Replicating', realm: 0
+    style: 'Separation', texture: 'Tranquil', cent: 'Filtration', real: 'Focused', expa: 'Replicating', realm: 0,
+    // A Theridim has seven polarities of their own, an awakening Emotion drawn on the Motive polarity, and Emergence in the middle.
+    theridim: false, emotion: 'Anger'
   };
+  // A Theridim whose Motive polarity is Emergence: it takes the Motive slot instead of the middle, on top of their seven.
+  function emergeMotive() { return state.theridim && state.motive.polarity === 'Emergence'; }
+  function count() { return state.theridim ? (emergeMotive() ? 8 : 7) : 6; }
+  // A polarity that can't be one of the regular ones: Emergence (unless it's a Theridim's Motive), and for a Theridim the Emotion drawn apart from them.
+  function apart(name) { return (name === 'Emergence' && !emergeMotive()) || (state.theridim && name === state.emotion); }
+  // Fills the list to the polarity count with ones it doesn't have yet.
+  function fill(list) {
+    list = list.filter(function (n) { return !apart(n); });
+    D.polarities.forEach(function (p) { if (list.length < count() && list.indexOf(p.name) < 0 && !apart(p.name)) list.push(p.name); });
+    return list.slice(0, count());
+  }
   var fig = document.getElementById('fig'), bar = document.getElementById('bar');
   var steps = Array.prototype.slice.call(document.querySelectorAll('.step'));
   var cats = [];
@@ -16,7 +29,8 @@
   var pols = document.getElementById('pols'), polsum = document.getElementById('polsum');
   function buildPols() {
     pols.innerHTML = '';
-    for (var i = 0; i < 6; i++) {
+    state.polarities = fill(state.polarities.slice());
+    for (var i = 0; i < count(); i++) {
       var sel = document.createElement('select');
       sel.setAttribute('aria-label', 'Polarity ' + (i + 1));
       cats.forEach(function (c) {
@@ -51,7 +65,7 @@
   mobj.addEventListener('change', function () { state.motive.object = mobj.value; draw(true); });
   document.getElementById('rand').addEventListener('click', function () {
     var pick = [];
-    while (pick.length < 6) { var c = D.polarities[Math.floor(Math.random() * D.polarities.length)].name; if (pick.indexOf(c) < 0) pick.push(c); }
+    while (pick.length < count()) { var c = D.polarities[Math.floor(Math.random() * D.polarities.length)].name; if (pick.indexOf(c) < 0 && !apart(c)) pick.push(c); }
     state.polarities = pick; buildPols(); draw(true);
   });
   function bindRadio(name, key) {
@@ -59,6 +73,15 @@
       r.addEventListener('change', function () { state[key] = r.value; draw(true); });
     });
   }
+  var theridimBox = document.getElementById('theridim'), emoWrap = document.getElementById('emowrap'), emoSel = document.getElementById('emo');
+  D.polarities.forEach(function (p) { if (p.category === 'Emotions') { var o = document.createElement('option'); o.value = p.name; o.textContent = p.name; emoSel.appendChild(o); } });
+  function showTheridim() {
+    theridimBox.checked = state.theridim;
+    emoWrap.hidden = !state.theridim;
+    emoSel.value = state.emotion;
+  }
+  theridimBox.addEventListener('change', function () { state.theridim = theridimBox.checked; showTheridim(); buildPols(); draw(true); });
+  emoSel.addEventListener('change', function () { state.emotion = emoSel.value; buildPols(); draw(true); });
   bindRadio('style', 'style'); bindRadio('texture', 'texture'); bindRadio('cent', 'cent'); bindRadio('real', 'real'); bindRadio('expa', 'expa');
   // ---- the reader's own characters (saved in this browser, handed over by the page as the ren-characters event) ----
   var charWrap = document.getElementById('charwrap'), charSel = document.getElementById('char'), chars = [];
@@ -76,11 +99,16 @@
       var m = match(known, n);
       if (m && pick.indexOf(m) < 0) pick.push(m);
     });
-    // A character still being made may have fewer than six polarities. The rest are filled so the schema has six nodes.
-    known.forEach(function (n) { if (pick.length < 6 && pick.indexOf(n) < 0) pick.push(n); });
-    state.polarities = pick.slice(0, 6);
+    state.theridim = !!c.emergence;
+    if (c.emotion) state.emotion = match(known, c.emotion) || state.emotion;
+    showTheridim();
+    state.motive.polarity = match(known, c.motive.polarity) || '';
+    // A character still being made may have fewer polarities than the count. The rest are filled so the schema has its nodes.
+    pick = fill(pick);
+    state.polarities = pick;
     state.motive.polarity = match(pick, c.motive.polarity) || pick[0];
-    state.motive.object = match(L.OBJECT_ORDER, c.motive.object) || state.motive.object;
+    // The Motive Objects table names rows with a gloss, "Self (Actualization, Survival, Ego, Autonomy)"; the schema is the first word.
+    state.motive.object = match(L.OBJECT_ORDER, String(c.motive.object || '').replace(/\s*\(.*$/, '')) || state.motive.object;
     state.identity.polarity = match(pick, c.identity.polarity) || pick[1];
     state.identity.polarity2 = match(pick, c.identity.polarity2) || pick.filter(function (n) { return n !== state.identity.polarity; })[0];
     var tex = match(['Tranquil', 'Volatile', 'Rampant'], c.texture);
@@ -201,12 +229,14 @@
     dirty = false; state.realm = r;
     measureBar();
     fig.innerHTML = L.render({ polarities: state.polarities, motive: state.motive, identity: state.identity, style: state.style, texture: state.texture,
-      centralization: state.cent, realization: state.real, expansion: state.expa, realm: r });
+      centralization: state.cent, realization: state.real, expansion: state.expa, realm: r,
+      emotion: state.theridim ? state.emotion : '', emergence: state.theridim });
     var near = Math.round(r);
     steps.forEach(function (s, i) { s.classList.toggle('on', i === near); });
     Array.prototype.forEach.call(track.querySelectorAll('button'), function (b, i) { b.setAttribute('aria-current', i === near ? 'true' : 'false'); });
     meter.style.width = (r / 5 * 100) + '%';
-    document.getElementById('dyn-layout').textContent = state.motive.object + ': ' + L.SCHEMAS[state.motive.object].note;
+    document.getElementById('dyn-layout').textContent = state.motive.object + ': ' + L.SCHEMAS[state.motive.object].note +
+      (state.theridim ? ' Theridim: Emergence sits in the middle, linked to every polarity. The awakening Emotion is the smaller figure on the Motive polarity, and the seventh polarity is the smaller figure on the first Identity polarity.' : '');
     document.getElementById('dyn-rank').textContent = 'One ring around ' + state.motive.polarity + '.';
     document.getElementById('dyn-style').textContent = dyn.style[state.style];
     document.getElementById('dyn-tex').textContent = dyn.tex[state.texture];
