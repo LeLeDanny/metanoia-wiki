@@ -9,11 +9,13 @@
     // A Theridim has seven polarities of their own, an awakening Emotion drawn on the Motive polarity, and Emergence in the middle.
     theridim: false, emotion: 'Anger'
   };
-  // A Theridim whose Motive polarity is Emergence: it takes the Motive slot instead of the middle, on top of their seven.
-  function emergeMotive() { return state.theridim && state.motive.polarity === 'Emergence'; }
-  function count() { return state.theridim ? (emergeMotive() ? 8 : 7) : 6; }
-  // A polarity that can't be one of the regular ones: Emergence (unless it's a Theridim's Motive), and for a Theridim the Emotion drawn apart from them.
-  function apart(name) { return (name === 'Emergence' && !emergeMotive()) || (state.theridim && name === state.emotion); }
+  // A Theridim whose Motive or Identity polarity is Emergence: it stays in the six slots instead of the middle, on top of their seven.
+  function emergeInside() {
+    return state.theridim && [state.motive.polarity, state.identity.polarity, state.identity.polarity2].indexOf('Emergence') >= 0;
+  }
+  function count() { return state.theridim ? (emergeInside() ? 8 : 7) : 6; }
+  // A polarity that can't be one of the regular ones: Emergence (unless a Theridim's Motive or Identity uses it), and for a Theridim the Emotion drawn over them.
+  function apart(name) { return (name === 'Emergence' && !emergeInside()) || (state.theridim && name === state.emotion); }
   // Fills the list to the polarity count with ones it doesn't have yet.
   function fill(list) {
     list = list.filter(function (n) { return !apart(n); });
@@ -102,7 +104,10 @@
     state.theridim = !!c.emergence;
     if (c.emotion) state.emotion = match(known, c.emotion) || state.emotion;
     showTheridim();
+    // Set before filling, since an Emergence Motive or Identity decides whether Emergence stays among the polarities.
     state.motive.polarity = match(known, c.motive.polarity) || '';
+    state.identity.polarity = match(known, c.identity.polarity) || '';
+    state.identity.polarity2 = match(known, c.identity.polarity2) || '';
     // A character still being made may have fewer polarities than the count. The rest are filled so the schema has its nodes.
     pick = fill(pick);
     state.polarities = pick;
@@ -236,7 +241,7 @@
     Array.prototype.forEach.call(track.querySelectorAll('button'), function (b, i) { b.setAttribute('aria-current', i === near ? 'true' : 'false'); });
     meter.style.width = (r / 5 * 100) + '%';
     document.getElementById('dyn-layout').textContent = state.motive.object + ': ' + L.SCHEMAS[state.motive.object].note +
-      (state.theridim ? ' Theridim: Emergence sits in the middle, linked to every polarity. The awakening Emotion is the smaller figure on the Motive polarity, and the seventh polarity is the smaller figure on the first Identity polarity.' : '');
+      (state.theridim ? (emergeInside() ? ' Theridim: Emergence is a Motive or Identity polarity here, so it keeps its place among the six.' : ' Theridim: Emergence sits in the middle, linked to every polarity.') + ' The awakening Emotion is the small figure layered over every polarity, and any polarity past the sixth wraps the outer boundary.' : '');
     document.getElementById('dyn-rank').textContent = 'One ring around ' + state.motive.polarity + '.';
     document.getElementById('dyn-style').textContent = dyn.style[state.style];
     document.getElementById('dyn-tex').textContent = dyn.tex[state.texture];

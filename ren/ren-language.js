@@ -280,8 +280,9 @@
     signature(o) returns an SVG string.
       o.schema     Object name (a key of SCHEMAS)
       o.figures    up to six polarity specs, slot 0 first
-      o.overlays   smaller figures layered on a node, [{ node, spec }]
-      o.center     a figure in the middle of the schema, linked to every node
+      o.wraps      polarity specs past the sixth, each drawn around the whole signature outside the boundary
+      o.center    a figure in the middle of the schema, linked to every node
+      o.layer      a small figure drawn last, over every node and the center figure
       o.style      Collision | Harmonization | Separation, the marks on the links (omit for plain links)
       o.texture    Tranquil | Volatile | Rampant. It shapes the Motive rings, and the outer boundary unless o.noBoundary
       o.r          figure radius, default 46
@@ -294,6 +295,22 @@
     if (v === undefined || v >= 0.999) return str;
     if (v <= 0.001 || !str) return '';
     return '<g opacity="' + f(v) + '">' + str + '</g>';
+  }
+
+  // How far in a figure of radius 1 reaches toward its center: the nearest corner, or the middle of a side less any inward
+  // bow (a Differentiation edge curves in, a Change edge waves). Star valleys count for no less than 0.7, so a spiky
+  // figure wrapped around the signature dips a little past the boundary rather than doubling the drawing's size.
+  function innerReach(spec) {
+    var least = 1;
+    spec.layers.forEach(function (l) {
+      var pts = shapePts(l.shape, l.n, 1), m = pts.length, k = Math.max(0.35, 3 / m);
+      for (var i = 0; i < m; i++) {
+        var a = pts[i], b = pts[(i + 1) % m], L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = l.edges.charAt(i % l.edges.length);
+        var bow = t === 'V' ? 0.34 * L * k : t === 'W' ? 0.13 * L : 0;
+        least = Math.min(least, Math.hypot(a[0], a[1]), Math.hypot((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) - bow);
+      }
+    });
+    return Math.max(0.7, least);
   }
 
   // Where a center figure (a Theridim's Emergence) sits: the middle of the schema, or the nearest point to it with room.
@@ -339,13 +356,12 @@
       g += '<g transform="translate(' + f(p[0]) + ' ' + f(p[1]) + ')">' + (spec ? figure(spec, r) : '') +
         '<circle r="3.2" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/></g>';
     });
-    // o.overlays: smaller figures layered on a node, [{ node, spec }] (a Theridim's Emotion on the Motive node)
-    (o.overlays || []).forEach(function (ov) {
-      var p = nodes[ov.node];
-      if (p && ov.spec) g += '<g transform="translate(' + f(p[0]) + ' ' + f(p[1]) + ')" opacity="0.85">' + figure(ov.spec, r * 0.58, { w: 1.6 }) + '</g>';
-    });
     if (mid) g += '<g transform="translate(' + f(mid[0]) + ' ' + f(mid[1]) + ')">' + figure(o.center, r * 0.8) +
       '<circle r="3.2" fill="var(--accent)" stroke="var(--ink)" stroke-width="1.5"/></g>';
+    // o.layer: one figure drawn last, over every polarity including the center one (a Theridim's awakening Emotion)
+    if (o.layer) (mid ? nodes.concat([mid]) : nodes).forEach(function (p) {
+      g += '<g transform="translate(' + f(p[0]) + ' ' + f(p[1]) + ')" opacity="0.8">' + figure(o.layer, r * 0.4, { w: 1.4 }) + '</g>';
+    });
     // Motive rings: the Texture outline repeated once per Rank
     var rank = o.rank || 1, ringOut = 0;
     for (var k = 0; k < rank; k++) {
@@ -370,12 +386,20 @@
     } else {
       half = Math.max(half, Math.max(Math.abs(nodes[0][0] - cx), Math.abs(nodes[0][1] - cy)) + ringOut + 12);
     }
-    // Centralization: marks outside the Texture boundary, arranged around the whole signature
+    // o.wraps: polarities past the sixth, each drawn around the whole signature outside the boundary, the first innermost
+    var gw = '';
+    (o.wraps || []).forEach(function (spec) {
+      if (!spec) return;
+      var R = (half - 8 + 14) / innerReach(spec);
+      gw += '<g transform="translate(' + f(cx) + ' ' + f(cy) + ')">' + figure(spec, R, { w: 1.5 }) + '</g>';
+      half = R + 8;
+    });
+    // Centralization: marks outside the Texture boundary (and any wrapped polarity), arranged around the whole signature
     if (o.centralization) {
       var R0 = half - 8 + 16, cm = centralMarks(o.centralization, cx, cy, R0);
       gc += cm.svg; half = R0 + cm.reach + 8;
     }
-    g = fade(gl, rv.links) + fade(gm, rv.marks) + g + fade(gr, rv.rings) + fade(gb, rv.bound) + fade(gc, rv.cent);
+    g = fade(gl, rv.links) + fade(gm, rv.marks) + g + fade(gr, rv.rings) + fade(gb, rv.bound) + fade(gw, rv.bound) + fade(gc, rv.cent);
     return { g: g, cx: cx, cy: cy, half: half };
   }
 
@@ -475,9 +499,10 @@
       st.polarities   up to six polarity names (they must be in ren-polarities-data.js)
       st.motive       { polarity, object, rank }, which sets the schema, slot 0, and the rings
       st.identity     { polarity, polarity2 }, slots 1 and 2
-      st.emotion      a Theridim's awakening Emotion, layered on the Motive node (slot 0)
-      st.emergence    true for a Theridim: Emergence sits in the middle, linked to every node
-    Polarities past the sixth (a Theridim has seven of their own) are layered on slots 1, 2, and so on.
+      st.emotion      a Theridim's awakening Emotion, layered on top of every polarity
+      st.emergence    true for a Theridim: Emergence sits in the middle, linked to every node, unless it's the Motive or
+                      an Identity polarity, which keeps it in the six slots
+    Polarities past the sixth (a Theridim has seven of their own) wrap the outer boundary, the first innermost.
       st.style, st.texture, st.centralization, st.realization, st.expansion   as for signature
     Realm steps: 0 the polarities alone, 1 links and the Motive rings, 2 Circulation marks, 3 the Texture boundary and
     Centralization (the Star), 4 the Star copied once per schema node (Realization), 5 that copied again (Expansion).
@@ -485,16 +510,15 @@
   */
   function render(st) {
     var realm = Math.max(0, Math.min(5, st.realm || 0)), names = [];
-    // A Theridim's Emergence sits in the middle, unless it's their Motive polarity: then it takes the Motive slot and its rings.
-    var emergeMotive = !!st.emergence && st.motive && st.motive.polarity === 'Emergence', emergeCenter = !!st.emergence && !emergeMotive;
+    // A Theridim's Emergence sits in the middle, unless it's their Motive or an Identity polarity: then it stays in the six slots.
+    var emergeInside = !!st.emergence && [st.motive && st.motive.polarity, st.identity && st.identity.polarity, st.identity && st.identity.polarity2].indexOf('Emergence') >= 0;
+    var emergeCenter = !!st.emergence && !emergeInside;
     [st.motive && st.motive.polarity, st.identity && st.identity.polarity, st.identity && st.identity.polarity2].concat(st.polarities || []).forEach(function (n) {
       if (n && names.indexOf(n) < 0 && !(emergeCenter && n === 'Emergence')) names.push(n);
     });
     var figs = names.slice(0, 6).map(polaritySpec).filter(Boolean);
-    var overlays = names.slice(6).map(function (n, i) { return { node: 1 + i, spec: polaritySpec(n) }; });
-    if (st.emotion) overlays.unshift({ node: 0, spec: polaritySpec(st.emotion) });
     var o = { schema: st.motive.object, figures: figs, style: st.style, texture: st.texture || 'Tranquil', rank: st.motive.rank, centralization: st.centralization,
-      overlays: overlays, center: emergeCenter ? polaritySpec('Emergence') : null };
+      wraps: names.slice(6).map(polaritySpec), center: emergeCenter ? polaritySpec('Emergence') : null, layer: st.emotion ? polaritySpec(st.emotion) : null };
     var full = unit(o), view, body;
     if (realm < 3) {
       var u0 = unit(Object.assign({}, o, { reveal: { links: ramp(realm, 0, 1), rings: ramp(realm, 0.5, 1.5), marks: ramp(realm, 1, 2), bound: 1, cent: ramp(realm, 2.4, 3) } }));
